@@ -210,3 +210,185 @@ export async function applyUnifiedTrackConstraints(
     trackSettings: snap,
   };
 }
+
+export function clampNormalizedFocusPoint(point: { x: number; y: number }): {
+  x: number;
+  y: number;
+} {
+  const clampCoord = (v: number) => {
+    const safe = Number.isFinite(v) ? v : 0.5;
+    return Math.round(Math.max(0.05, Math.min(0.95, safe)) * 1000) / 1000;
+  };
+  return {
+    x: clampCoord(point.x),
+    y: clampCoord(point.y),
+  };
+}
+
+export function computeVideoNormalizedTapPoint(input: {
+  clientX: number;
+  clientY: number;
+  rectLeft: number;
+  rectTop: number;
+  rectWidth: number;
+  rectHeight: number;
+  videoWidth: number;
+  videoHeight: number;
+  objectFit: 'contain' | 'cover';
+}): { x: number; y: number; uiX: number; uiY: number } | null {
+  const {
+    clientX,
+    clientY,
+    rectLeft,
+    rectTop,
+    rectWidth,
+    rectHeight,
+    videoWidth,
+    videoHeight,
+    objectFit,
+  } = input;
+  if (rectWidth <= 0 || rectHeight <= 0) return null;
+
+  const uiX = clientX - rectLeft;
+  const uiY = clientY - rectTop;
+  if (uiX < 0 || uiY < 0 || uiX > rectWidth || uiY > rectHeight) {
+    return null;
+  }
+
+  if (videoWidth <= 0 || videoHeight <= 0) {
+    const pt = clampNormalizedFocusPoint({
+      x: uiX / rectWidth,
+      y: uiY / rectHeight,
+    });
+    return { ...pt, uiX, uiY };
+  }
+
+  const videoAspect = videoWidth / videoHeight;
+  const boxAspect = rectWidth / rectHeight;
+
+  let normX = uiX / rectWidth;
+  let normY = uiY / rectHeight;
+
+  if (objectFit === 'contain') {
+    if (videoAspect > boxAspect) {
+      const renderedH = rectWidth / videoAspect;
+      const topOffset = (rectHeight - renderedH) / 2;
+      normY = (uiY - topOffset) / renderedH;
+    } else {
+      const renderedW = rectHeight * videoAspect;
+      const leftOffset = (rectWidth - renderedW) / 2;
+      normX = (uiX - leftOffset) / renderedW;
+    }
+  } else {
+    if (videoAspect > boxAspect) {
+      const renderedW = rectHeight * videoAspect;
+      const cropLeft = (renderedW - rectWidth) / 2;
+      normX = (uiX + cropLeft) / renderedW;
+    } else {
+      const renderedH = rectWidth / videoAspect;
+      const cropTop = (renderedH - rectHeight) / 2;
+      normY = (uiY + cropTop) / renderedH;
+    }
+  }
+
+  const clamped = clampNormalizedFocusPoint({ x: normX, y: normY });
+  return { ...clamped, uiX, uiY };
+}
+
+export interface TapToFocusResult {
+  attempted: boolean;
+  applied: boolean;
+  usedPointsOfInterest: boolean;
+  focusModeApplied: string | null;
+  point: { x: number; y: number };
+}
+
+export async function applyTapToFocusConstraint(
+  track: CameraTrackLike,
+  state: UnifiedCameraConstraintState,
+  providedCaps: CameraTrackCapabilitiesLike | null | undefined,
+  point: { x: number; y: number }
+): Promise<TapToFocusResult> {
+  const safePoint = clampNormalizedFocusPoint(point);
+  if (!track || track.readyState !== 'live' || typeof track.applyConstraints !== 'function') {
+    return {
+      attempted: false,
+      applied: false,
+      usedPointsOfInterest: false,
+      focusModeApplied: null,
+      point: safePoint,
+    };
+  }
+
+  const caps =
+    providedCaps ??
+    (typeof track.getCapabilities === 'function'
+      ? (track.getCapabilities() as CameraTrackCapabilitiesLike)
+      : null);
+
+  const baseConstraints = buildUnifiedAdvancedConstraints(state, caps);
+  const baseAdvanced: Record<string, unknown> =
+    baseConstraints?.advanced?.[0]
+      ? { ...(baseConstraints.advanced[0] as Record<string, unknown>) }
+      : {};
+
+  const supportedFocusModes = Array.isArray(caps?.focusMode) ? caps!.focusMode : [];
+  const targetFocusMode = supportedFocusModes.includes('single-shot')
+    ? 'single-shot'
+    : supportedFocusModes.includes('continuous')
+    ? 'continuous'
+    : null;
+
+  if (targetFocusMode) {
+    baseAdvanced.focusMode = targetFocusMode;
+  }
+
+  const withPoi: Record<string, unknown> = {
+    ...baseAdvanced,
+    pointsOfInterest: [safePoint],
+  };
+
+  try {
+    await track.applyConstraints({
+      advanced: [withPoi as MediaTrackConstraintSet],
+    });
+    return {
+      attempted: true,
+      applied: true,
+      usedPointsOfInterest: true,
+      focusModeApplied: targetFocusMode,
+      point: safePoint,
+    };
+  } catch {
+    if (Object.keys(baseAdvanced).length === 0) {
+      return {
+        attempted: true,
+        applied: false,
+        usedPointsOfInterest: false,
+        focusModeApplied: null,
+        point: safePoint,
+      };
+    }
+    try {
+      await track.applyConstraints({
+        advanced: [baseAdvanced as MediaTrackConstraintSet],
+      });
+      return {
+        attempted: true,
+        applied: true,
+        usedPointsOfInterest: false,
+        focusModeApplied: targetFocusMode,
+        point: safePoint,
+      };
+    } catch {
+      return {
+        attempted: true,
+        applied: false,
+        usedPointsOfInterest: false,
+        focusModeApplied: null,
+        point: safePoint,
+      };
+    }
+  }
+}
+

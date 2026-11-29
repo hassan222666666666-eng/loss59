@@ -190,3 +190,381 @@
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(100, 116, 139, 0.6);
 }
+
+/* ==========================================================================
+   Theme Preview Swatches (Always render their true palette regardless of active theme)
+   ========================================================================== */
+[data-theme-swatch] {
+  border-radius: 0.75rem;
+  padding: 0.5rem;
+  border-width: 1px;
+  border-style: solid;
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.swatch-light {
+  background-color: #f7f8fa;
+  border-color: #e2e8f0;
+}
+.swatch-light .swatch-card {
+  background-color: #ffffff;
+  border-color: #e2e8f0;
+}
+.swatch-light .swatch-title {
+  background-color: #0f172a;
+}
+.swatch-light .swatch-line {
+  background-color: #cbd5e1;
+}
+.swatch-light .swatch-accent {
+  background-color: #10b981;
+}
+
+.swatch-sky {
+  background-color: #eaf5ff;
+  border-color: #7dd3fc;
+}
+.swatch-sky .swatch-card {
+  background-color: #ffffff;
+  border-color: #bae6fd;
+}
+.swatch-sky .swatch-title {
+  background-color: #0c2340;
+}
+.swatch-sky .swatch-line {
+  background-color: #93c5fd;
+}
+.swatch-sky .swatch-accent {
+  background-color: #0284c7;
+}
+
+.swatch-dark {
+  background-color: #020617;
+  border-color: #1e293b;
+}
+.swatch-dark .swatch-card {
+  background-color: #0f172a;
+  border-color: #334155;
+}
+.swatch-dark .swatch-title {
+  background-color: #f8fafc;
+}
+.swatch-dark .swatch-line {
+  background-color: #475569;
+}
+.swatch-dark .swatch-accent {
+  background-color: #10b981;
+}
+
+.swatch-black-gold {
+  background-color: #050505;
+  border-color: #8f7222;
+}
+.swatch-black-gold .swatch-card {
+  background-color: #11100c;
+  border-color: #3b3118;
+}
+.swatch-black-gold .swatch-title {
+  background-color: #faf6ea;
+}
+.swatch-black-gold .swatch-line {
+  background-color: #5c4b22;
+}
+.swatch-black-gold .swatch-accent {
+  background-color: #d4af37;
+}
+
+/* ==========================================================================
+   Theme: Sky Blue (الوضع السمائي)
+   ========================================================================== */
+html.theme-sky,
+html.theme-sky body {
+  background-color: #eaf5ff;
+  color: #0c2340;
+}
+
+html.theme-sky ::selection {
+  background-color: #0284c7;
+  color: #ffffff;
+}
+
+html.theme-sky .bg-\[\#F7F8FA\]:not([data-theme-swatch]):not([data-theme-swatch] *) {
+  background-color: #eaf5ff;
+}
+html.theme-sky .bg-\[\#F7F8FA\]\/95:not([data-theme-swatch]):not([data-theme-swatch] *) {
+  background-color: rgba(234, 245, 255, 0.94);
+}
+html.theme-sky .bg-\[\#F7F8FA\]\/80:not([data-theme-swatch]):not([data-theme-swatch] *) {
+  background-color: rgba(234, 245, 255, 0.85);
+}
+html.theme-sky .bg-\[\#F7F8FA\]\/60:not([data-theme-swatch]):not([data-theme-swatch] *) {
+  background-color: rgba(220, 239, 254, 0.65);
+}
+
+html.theme-sky .bg-white:not([data-theme-swatch]):not([data-theme-swatch] *) {
+  background-color: #ffffff;
+}
+html.theme-sky .bg-white\/95:not([data-theme-swatch]):not([data-theme-swatch] *) {
+  background-color: rgba(255, 255, 255, 0.96);
+}
+
+html.theme-sky .bg-slate-50:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-sky .bg-slate-50\/80:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-sky .bg-slate-50\/70:not([data-theme-swatch]):not([data-theme-swatch] *) {
+  background-color: #e4f2ff;
+}
+
+html.theme-sky .bg-slate-100:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-sky .bg-slate-200:not([data-theme-swatch]):not([data-theme-swatch] *) {
+  background-color: #d6ecff;
+}
+
+html.theme-sky .bg-slate-300:not([data-theme-swatch]):not([data-theme-swatch] *) {
+  background-color: #b2d9f8;
+}
+
+html.theme-sky .hover\:bg-slate-50:hover:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-sky .hover\:bg-slate-50\/80:hover:not([data-theme-swatch]):not([data-theme-swatch] *) {
+  background-color: #dceeff;
+}
+
+html.theme-sky .border-slate-100:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-sky .border-slate-200:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-sky .border-slate-200\/80:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-sky .border-slate-200\/70:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-sky .border-slate-300:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-sky .border-slate-300\/80:not([data-theme-swatch]):not([data-theme-swatch] *) {
+  border-color: #bae6fd;
+}
+
+html.theme-sky .divide-slate-100 > :not(:last-child),
+html.theme-sky .divide-slate-200\/60 > :not(:last-child),
+html.theme-sky .divide-slate-200\/70 > :not(:last-child) {
+  border-color: #cde8fe;
+}
+
+html.theme-sky .text-slate-900:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-sky .text-slate-950:not([data-theme-swatch]):not([data-theme-swatch] *) {
+  color: #0c2340;
+}
+
+html.theme-sky .text-slate-800:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-sky .text-slate-700:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-sky .text-slate-600:not([data-theme-swatch]):not([data-theme-swatch] *) {
+  color: #1e4e79;
+}
+
+html.theme-sky .text-slate-500:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-sky .text-slate-400:not([data-theme-swatch]):not([data-theme-swatch] *) {
+  color: #4b7aa3;
+}
+
+/* Sky Blue Brand Accents */
+html.theme-sky .bg-emerald-500:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-sky .bg-emerald-600:not([data-theme-swatch]):not([data-theme-swatch] *) {
+  background-color: #0284c7;
+  color: #ffffff;
+}
+html.theme-sky .bg-emerald-500\/10:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-sky .bg-emerald-500\/12:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-sky .bg-emerald-500\/15:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-sky .bg-emerald-50:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-sky .bg-emerald-50\/50:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-sky .bg-emerald-50\/70:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-sky .bg-emerald-50\/75:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-sky .bg-emerald-50\/90:not([data-theme-swatch]):not([data-theme-swatch] *) {
+  background-color: #e0f2fe;
+}
+html.theme-sky .bg-emerald-500\/25:not([data-theme-swatch]):not([data-theme-swatch] *) {
+  background-color: rgba(2, 132, 199, 0.22);
+}
+
+html.theme-sky .text-emerald-500:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-sky .text-emerald-600:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-sky .text-emerald-600\/85:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-sky .text-emerald-700:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-sky .text-emerald-700\/85:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-sky .text-emerald-800:not([data-theme-swatch]):not([data-theme-swatch] *) {
+  color: #0284c7;
+}
+html.theme-sky .text-emerald-400:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-sky .text-emerald-300:not([data-theme-swatch]):not([data-theme-swatch] *) {
+  color: #38bdf8;
+}
+
+html.theme-sky .border-emerald-200:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-sky .border-emerald-200\/70:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-sky .border-emerald-400:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-sky .border-emerald-400\/80:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-sky .border-emerald-500:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-sky .border-emerald-500\/30:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-sky .border-emerald-500\/35:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-sky .border-emerald-500\/40:not([data-theme-swatch]):not([data-theme-swatch] *) {
+  border-color: #38bdf8;
+}
+
+html.theme-sky .ring-emerald-500,
+html.theme-sky .ring-emerald-500\/20,
+html.theme-sky .ring-emerald-500\/30,
+html.theme-sky .ring-emerald-400\/50,
+html.theme-sky .focus\:ring-emerald-500:focus {
+  --tw-ring-color: #0284c7;
+}
+
+/* ==========================================================================
+   Theme: Black & Gold (الأسود والذهبي)
+   ========================================================================== */
+html.theme-black-gold,
+html.theme-black-gold body {
+  background-color: #050505;
+  color: #faf6ea;
+}
+
+html.theme-black-gold ::selection {
+  background-color: #d4af37;
+  color: #0d0b07;
+}
+
+html.theme-black-gold .dark\:bg-slate-950:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-black-gold .bg-slate-950:not([data-theme-swatch]):not([data-theme-swatch] *) {
+  background-color: #050505;
+}
+html.theme-black-gold .dark\:bg-slate-950\/95:not([data-theme-swatch]):not([data-theme-swatch] *) {
+  background-color: rgba(5, 5, 5, 0.94);
+}
+html.theme-black-gold .bg-slate-950\/90:not([data-theme-swatch]):not([data-theme-swatch] *) {
+  background-color: rgba(5, 5, 5, 0.92);
+}
+html.theme-black-gold .dark\:bg-slate-950\/40:not([data-theme-swatch]):not([data-theme-swatch] *) {
+  background-color: rgba(12, 10, 7, 0.72);
+}
+
+html.theme-black-gold .dark\:bg-slate-900:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-black-gold .bg-slate-900:not([data-theme-swatch]):not([data-theme-swatch] *) {
+  background-color: #11100c;
+}
+html.theme-black-gold .dark\:bg-slate-900\/95:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-black-gold .bg-slate-900\/95:not([data-theme-swatch]):not([data-theme-swatch] *) {
+  background-color: rgba(17, 16, 12, 0.96);
+}
+html.theme-black-gold .dark\:bg-slate-900\/60:not([data-theme-swatch]):not([data-theme-swatch] *) {
+  background-color: rgba(17, 16, 12, 0.75);
+}
+
+html.theme-black-gold .dark\:bg-slate-800:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-black-gold .bg-slate-800:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-black-gold .dark\:bg-slate-800\/80:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-black-gold .dark\:bg-slate-800\/75:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-black-gold .dark\:bg-slate-800\/70:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-black-gold .bg-slate-800\/70:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-black-gold .dark\:bg-slate-800\/50:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-black-gold .dark\:bg-slate-800\/40:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-black-gold .dark\:bg-slate-800\/30:not([data-theme-swatch]):not([data-theme-swatch] *) {
+  background-color: #1b1811;
+}
+
+html.theme-black-gold .dark\:bg-slate-700:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-black-gold .bg-slate-700:not([data-theme-swatch]):not([data-theme-swatch] *) {
+  background-color: #2b2416;
+}
+
+html.theme-black-gold .dark\:hover\:bg-slate-800\/40:hover:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-black-gold .dark\:hover\:bg-slate-800\/50:hover:not([data-theme-swatch]):not([data-theme-swatch] *) {
+  background-color: #231e14;
+}
+
+html.theme-black-gold .dark\:border-slate-800:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-black-gold .dark\:border-slate-800\/70:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-black-gold .border-slate-800:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-black-gold .dark\:border-slate-700:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-black-gold .dark\:border-slate-700\/80:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-black-gold .dark\:border-slate-700\/70:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-black-gold .dark\:border-slate-700\/60:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-black-gold .border-slate-700:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-black-gold .dark\:border-slate-600:not([data-theme-swatch]):not([data-theme-swatch] *) {
+  border-color: #2d2616;
+}
+
+html.theme-black-gold .dark\:divide-slate-800 > :not(:last-child),
+html.theme-black-gold .dark\:divide-slate-800\/70 > :not(:last-child),
+html.theme-black-gold .dark\:divide-slate-700\/60 > :not(:last-child) {
+  border-color: #272013;
+}
+
+html.theme-black-gold .dark\:text-white:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-black-gold .dark\:text-slate-100:not([data-theme-swatch]):not([data-theme-swatch] *) {
+  color: #faf6ea;
+}
+
+html.theme-black-gold .dark\:text-slate-200:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-black-gold .dark\:text-slate-300:not([data-theme-swatch]):not([data-theme-swatch] *) {
+  color: #e4d8b8;
+}
+
+html.theme-black-gold .dark\:text-slate-400:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-black-gold .dark\:text-slate-500:not([data-theme-swatch]):not([data-theme-swatch] *) {
+  color: #a89974;
+}
+
+/* Metallic Gold Brand Accents */
+html.theme-black-gold .bg-emerald-500:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-black-gold .bg-emerald-600:not([data-theme-swatch]):not([data-theme-swatch] *) {
+  background-color: #d4af37;
+  color: #0d0b07;
+}
+html.theme-black-gold .bg-emerald-500:not([data-theme-swatch]) .text-white,
+html.theme-black-gold .bg-emerald-500.text-white:not([data-theme-swatch]),
+html.theme-black-gold .bg-emerald-600.text-white:not([data-theme-swatch]) {
+  color: #0d0b07;
+}
+html.theme-black-gold button.bg-emerald-500 > span.rounded-full.bg-white {
+  background-color: #0d0b07;
+}
+
+html.theme-black-gold .bg-emerald-500\/10:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-black-gold .bg-emerald-500\/12:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-black-gold .bg-emerald-500\/15:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-black-gold .dark\:bg-emerald-950\/20:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-black-gold .dark\:bg-emerald-950\/30:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-black-gold .dark\:bg-emerald-950\/35:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-black-gold .dark\:bg-emerald-950\/40:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-black-gold .dark\:bg-emerald-950\/50:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-black-gold .dark\:bg-emerald-950\/60:not([data-theme-swatch]):not([data-theme-swatch] *) {
+  background-color: rgba(212, 175, 55, 0.14);
+}
+html.theme-black-gold .bg-emerald-500\/25:not([data-theme-swatch]):not([data-theme-swatch] *) {
+  background-color: rgba(212, 175, 55, 0.24);
+}
+
+html.theme-black-gold .text-emerald-500:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-black-gold .text-emerald-400:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-black-gold .text-emerald-300:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-black-gold .dark\:text-emerald-400:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-black-gold .dark\:text-emerald-400\/85:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-black-gold .dark\:text-emerald-300:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-black-gold .dark\:text-emerald-300\/90:not([data-theme-swatch]):not([data-theme-swatch] *) {
+  color: #f3c84b;
+}
+
+html.theme-black-gold .border-emerald-400:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-black-gold .border-emerald-400\/80:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-black-gold .border-emerald-500:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-black-gold .border-emerald-500\/30:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-black-gold .border-emerald-500\/35:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-black-gold .border-emerald-500\/40:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-black-gold .dark\:border-emerald-700:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-black-gold .dark\:border-emerald-800:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.theme-black-gold .dark\:border-emerald-800\/50:not([data-theme-swatch]):not([data-theme-swatch] *) {
+  border-color: rgba(212, 175, 55, 0.55);
+}
+
+html.theme-black-gold .ring-emerald-500,
+html.theme-black-gold .ring-emerald-500\/20,
+html.theme-black-gold .ring-emerald-500\/30,
+html.theme-black-gold .ring-emerald-400\/50,
+html.theme-black-gold .focus\:ring-emerald-500:focus {
+  --tw-ring-color: #d4af37;
+}
+

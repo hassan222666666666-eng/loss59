@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppSettings, DEFAULT_SETTINGS } from './types';
 import {
   cleanupExpiredDonePhotos,
+  cleanupGhostPhotoRecordsOnly,
   cleanupLegacyAnalysisDataOnce,
   getSettings,
   requestStoragePersistence,
@@ -31,6 +32,12 @@ import {
   triggerWaitingServiceWorkerReload,
   useOfflineSWStatus,
 } from './pwa/registerOfflineSW';
+import {
+  applyAppThemeToDocument,
+  readCachedAppTheme,
+  resolveAppTheme,
+  writeCachedAppTheme,
+} from './modules/theme/appTheme';
 import { CheckCircle2, RefreshCw, X } from 'lucide-react';
 
 function hasActiveBlockingOverlay(): boolean {
@@ -55,7 +62,10 @@ function hasActiveBlockingOverlay(): boolean {
 export function App() {
   const [activeTab, setActiveTab] = useState<TabKey>('capture');
   const [sessionId] = useState(() => `sess_${Date.now()}`);
-  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const [settings, setSettings] = useState<AppSettings>(() => ({
+    ...DEFAULT_SETTINGS,
+    appTheme: readCachedAppTheme(),
+  }));
   const isOnline = useOnlineStatus();
   const [refreshSignal, setRefreshSignal] = useState(0);
   const [focusLogPhotoId, setFocusLogPhotoId] = useState<string | null>(null);
@@ -66,6 +76,8 @@ export function App() {
 
   const swStatus = useOfflineSWStatus();
   const batterySaver = useBatterySaver(settings.batterySaverMode);
+  const settingsRef = useRef<AppSettings>(settings);
+  settingsRef.current = settings;
 
   const music = useMusicPlayer({
     enabled: settings.musicPlayerEnabled,
@@ -133,24 +145,32 @@ export function App() {
     !(activeTab === 'capture' && !settings.musicShowOnCapture) &&
     !(activeTab === 'notes' && isNotesKeyboardOpen);
 
-  // Follow system dark mode automatically & sync system bar theme-color
+  // Apply selected app theme (or follow system dark/light when set to 'auto') & sync system bar theme-color
   useEffect(() => {
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
-    const applyTheme = (isDark: boolean) => {
-      document.documentElement.classList.toggle('dark', isDark);
-      const meta = document.querySelector('meta[name="theme-color"]');
-      if (meta) {
-        meta.setAttribute(
-          'content',
-          activeTab === 'capture' || isDark ? '#020617' : '#F7F8FA'
-        );
-      }
+    const syncTheme = (prefersDark: boolean) => {
+      const resolved = resolveAppTheme(settings.appTheme, prefersDark);
+      applyAppThemeToDocument(resolved, activeTab === 'capture', document);
     };
-    applyTheme(mq.matches);
-    const handler = (e: MediaQueryListEvent) => applyTheme(e.matches);
+    writeCachedAppTheme(settings.appTheme ?? 'auto');
+    syncTheme(mq.matches);
+    const handler = (e: MediaQueryListEvent) => syncTheme(e.matches);
     mq.addEventListener('change', handler);
     return () => mq.removeEventListener('change', handler);
-  }, [activeTab]);
+  }, [activeTab, settings.appTheme]);
+
+  const runPhotoMaintenance = useCallback(async (s: AppSettings) => {
+    try {
+      const deleted = s.autoDeletePhotos
+        ? await cleanupExpiredDonePhotos(s.keepPhotosDays)
+        : await cleanupGhostPhotoRecordsOnly();
+      if (deleted > 0) {
+        setRefreshSignal((v) => v + 1);
+      }
+    } catch {
+      // Non-fatal
+    }
+  }, []);
 
   useEffect(() => {
     let bannerTimer: number | null = null;
@@ -171,15 +191,21 @@ export function App() {
 
       try {
         const s = await getSettings();
+        settingsRef.current = s;
         setSettings(s);
-        if (s.autoDeletePhotos) {
-          await cleanupExpiredDonePhotos(s.keepPhotosDays).catch(() => {});
-        }
+        await runPhotoMaintenance(s);
         void resumePendingPhotoEnhancements(s);
       } catch {
         // Keep defaults
       }
     })();
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void runPhotoMaintenance(settingsRef.current);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
     const unsubscribeEnhancements = subscribeEnhancementUpdates(() => {
       setRefreshSignal((v) => v + 1);
@@ -189,13 +215,14 @@ export function App() {
     });
 
     return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       unsubscribeEnhancements();
       unsubscribeBatchWrites();
       if (bannerTimer !== null) {
         window.clearTimeout(bannerTimer);
       }
     };
-  }, []);
+  }, [runPhotoMaintenance]);
 
   const handlePhotoSaved = useCallback(() => {
     setRefreshSignal((v) => v + 1);
@@ -205,10 +232,14 @@ export function App() {
     async (partial: Partial<AppSettings>) => {
       setSettings((prev) => ({ ...prev, ...partial }));
       const next = await saveSettings(partial);
+      settingsRef.current = next;
       setSettings(next);
+      if ('autoDeletePhotos' in partial || 'keepPhotosDays' in partial) {
+        await runPhotoMaintenance(next);
+      }
       setRefreshSignal((v) => v + 1);
     },
-    []
+    [runPhotoMaintenance]
   );
 
   const handleDataChanged = useCallback(() => {
@@ -312,6 +343,7 @@ export function App() {
           settings={settings}
           isOnline={isOnline}
           isBatterySaverOn={batterySaver.isBatterySaverOn}
+          refreshSignal={refreshSignal}
           onPhotoQueued={handlePhotoSaved}
           onOpenPhotoInLog={handleOpenPhotoInLog}
           onUpdateSettings={handleUpdateSettings}
@@ -324,6 +356,7 @@ export function App() {
           refreshSignal={refreshSignal}
           focusPhotoId={focusLogPhotoId}
           onClearFocusPhoto={() => setFocusLogPhotoId(null)}
+          onPhotosChanged={handleDataChanged}
         />
       )}
 

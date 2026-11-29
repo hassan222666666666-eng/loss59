@@ -10,6 +10,11 @@ import {
   MoreHorizontal,
   ZoomIn,
   Smartphone,
+  Focus,
+  Maximize2,
+  Minimize2,
+  Sparkles,
+  SwitchCamera,
 } from 'lucide-react';
 import {
   AppSettings,
@@ -46,8 +51,10 @@ import {
 import {
   CameraTrackCapabilitiesLike,
   UnifiedCameraConstraintState,
+  applyTapToFocusConstraint,
   applyUnifiedTrackConstraints,
   buildUnifiedAdvancedConstraints,
+  computeVideoNormalizedTapPoint,
   createDefaultCameraConstraintState,
   formatConstraintsError,
   readTrackSettingsSnapshot,
@@ -83,6 +90,7 @@ import { playShutterSound, warmAudioContext } from '../../utils/sound';
 import {
   AUTO_FLASH_DEFAULTS,
   AutoFlashState,
+  computeAutoFlashReadbackIntervalMs,
   computeBrightnessMetricsFromRgba,
   createInitialAutoFlashState,
   isSceneDimForTorch,
@@ -172,6 +180,7 @@ interface CameraScreenProps {
   settings: AppSettings;
   isOnline: boolean;
   isBatterySaverOn?: boolean;
+  refreshSignal?: number;
   onPhotoQueued: () => void;
   onOpenPhotoInLog?: (photoId: string) => void;
   onUpdateSettings?: (partial: Partial<AppSettings>) => Promise<void>;
@@ -188,7 +197,9 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
   sessionId,
   settings,
   isBatterySaverOn = false,
+  refreshSignal = 0,
   onPhotoQueued,
+  onUpdateSettings,
 }) => {
   const effectivePowerProfile = getEffectiveCameraPowerProfile({
     settings,
@@ -237,11 +248,21 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
   const [reviewShot, setReviewShot] = useState<PendingReviewShot | null>(null);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [previewDowngradedNotice, setPreviewDowngradedNotice] = useState(false);
+  const [focusIndicator, setFocusIndicator] = useState<{
+    x: number;
+    y: number;
+    key: number;
+  } | null>(null);
+  const [backLensCandidates, setBackLensCandidates] = useState<
+    CameraCandidateRecord[]
+  >(() => readCameraDiagnostics().candidates || []);
   const adaptivePreviewStateRef = useRef<AdaptivePreviewState>(
     createAdaptivePreviewState()
   );
   const previewDowngradedRef = useRef(false);
   const measuredFpsRef = useRef<number | null>(null);
+  const focusIndicatorTimerRef = useRef<number | null>(null);
+  const focusRestoreTimerRef = useRef<number | null>(null);
 
   const maxPhotoDimsRef = useRef<{ imageWidth?: number; imageHeight?: number }>(
     {}
@@ -322,6 +343,13 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
 
   useEffect(() => {
     isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      setCapturesInFlight(0);
+    };
+  }, []);
+
+  useEffect(() => {
     getAllPhotos()
       .then((list) => {
         if (isMountedRef.current) {
@@ -333,11 +361,7 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
         }
       })
       .catch(() => {});
-    return () => {
-      isMountedRef.current = false;
-      setCapturesInFlight(0);
-    };
-  }, []);
+  }, [refreshSignal]);
 
   useEffect(() => {
     saveCameraDiagnostics({
@@ -478,6 +502,12 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
       }
       if (idleStopTimerRef.current !== null) {
         window.clearTimeout(idleStopTimerRef.current);
+      }
+      if (focusIndicatorTimerRef.current !== null) {
+        window.clearTimeout(focusIndicatorTimerRef.current);
+      }
+      if (focusRestoreTimerRef.current !== null) {
+        window.clearTimeout(focusRestoreTimerRef.current);
       }
     };
   }, []);
@@ -925,16 +955,16 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
     }
     if (!meterCanvasRef.current) {
       const c = document.createElement('canvas');
-      c.width = 32;
-      c.height = 24;
+      c.width = 16;
+      c.height = 12;
       meterCanvasRef.current = c;
     }
     const ctx = meterCanvasRef.current.getContext('2d', {
       willReadFrequently: true,
     });
     if (!ctx) return null;
-    ctx.drawImage(video, 0, 0, 32, 24);
-    const pixels = ctx.getImageData(0, 0, 32, 24).data;
+    ctx.drawImage(video, 0, 0, 16, 12);
+    const pixels = ctx.getImageData(0, 0, 16, 12).data;
     return computeBrightnessMetricsFromRgba(pixels);
   }, []);
 
@@ -1022,7 +1052,7 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
   const startCamera = useCallback(
     async (options?: {
       silentBackground?: boolean;
-      overrideResolution?: '720p' | '1080p';
+      overrideResolution?: '720p' | '1080p' | 'max';
       lockedDeviceId?: string | null;
     }) => {
       const silent = Boolean(options?.silentBackground);
@@ -1395,6 +1425,9 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
           activeCameraLabel: track?.label || null,
           noTorchCandidateFound: finalNoTorchFound,
         });
+        if (isMountedRef.current) {
+          setBackLensCandidates(readCameraDiagnostics().candidates || []);
+        }
 
         const videoEl = videoRef.current;
         if (videoEl) {
@@ -1613,13 +1646,19 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
     if (!track || track.readyState !== 'live' || typeof track.applyConstraints !== 'function') {
       return;
     }
+    const primaryFps: MediaTrackConstraints['frameRate'] =
+      effectiveFrameRate <= 24
+        ? { ideal: effectiveFrameRate, max: effectiveFrameRate }
+        : { ideal: effectiveFrameRate };
+    const fallbackFps: MediaTrackConstraints['frameRate'] =
+      effectiveFrameRate >= 60 ? { ideal: 30 } : { ideal: effectiveFrameRate };
     track
       .applyConstraints({
-        frameRate: { ideal: effectiveFrameRate, max: effectiveFrameRate },
+        frameRate: primaryFps,
       })
       .catch(() =>
         track
-          .applyConstraints({ frameRate: { ideal: effectiveFrameRate } })
+          .applyConstraints({ frameRate: fallbackFps })
           .catch(() => {})
       );
   }, [cameraState, effectiveFrameRate]);
@@ -1782,7 +1821,7 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
     startCamera,
   ]);
 
-  // Smart Auto Flash: samples brightness at most 2x/sec (500ms) on 32x24 canvas; paused when manual or page hidden
+  // Smart Auto Flash: samples brightness on tiny 16x12 canvas and backs off readbacks on 1080p/60fps or stable lighting
   useEffect(() => {
     if (
       cameraState !== 'active' ||
@@ -1795,6 +1834,9 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
     }
 
     autoFlashStateRef.current = createInitialAutoFlashState(torchOnRef.current);
+    let lastReadbackAt = 0;
+    let stableSampleCount = 0;
+    let prevAvgLuma: number | null = null;
 
     const evaluateBrightness = () => {
       if (
@@ -1802,19 +1844,43 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
         document.visibilityState === 'hidden' ||
         flashModeRef.current !== 'auto' ||
         inFlightHardwareCaptureRef.current ||
+        pendingCountRef.current > 0 ||
         !postPlayReadyRef.current
       ) {
         return;
       }
+
+      const now = Date.now();
+      const minIntervalMs = computeAutoFlashReadbackIntervalMs({
+        videoWidth: videoRef.current?.videoWidth || 0,
+        targetFps: effectiveFrameRateRef.current,
+        stableCount: stableSampleCount,
+      });
+      if (lastReadbackAt > 0 && now - lastReadbackAt < minIntervalMs) {
+        return;
+      }
+      lastReadbackAt = now;
+
       const metrics = sampleVideoBrightnessMetrics();
       if (!metrics) return;
 
       const { nextState, desiredTorch } = stepAutoFlashState(
         autoFlashStateRef.current,
         metrics,
-        Date.now()
+        now
       );
       autoFlashStateRef.current = nextState;
+
+      if (
+        desiredTorch === null &&
+        prevAvgLuma !== null &&
+        Math.abs(metrics.avgLuma - prevAvgLuma) < 10
+      ) {
+        stableSampleCount = Math.min(10, stableSampleCount + 1);
+      } else {
+        stableSampleCount = 0;
+      }
+      prevAvgLuma = metrics.avgLuma;
 
       if (desiredTorch !== null) {
         constraintStateRef.current = {
@@ -2720,7 +2786,93 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
     }
   };
 
+  const handleVideoTapToFocus = (e: React.MouseEvent<HTMLVideoElement>) => {
+    if (
+      cameraStateRef.current !== 'active' ||
+      showMoreMenu ||
+      pinchStartDistRef.current !== null
+    ) {
+      return;
+    }
+    const video = videoRef.current;
+    if (!video) return;
+    const rect = video.getBoundingClientRect();
+    const useFullSensorView = settings.cameraFullSensorView !== false;
+    const tap = computeVideoNormalizedTapPoint({
+      clientX: e.clientX,
+      clientY: e.clientY,
+      rectLeft: rect.left,
+      rectTop: rect.top,
+      rectWidth: rect.width,
+      rectHeight: rect.height,
+      videoWidth: video.videoWidth,
+      videoHeight: video.videoHeight,
+      objectFit: useFullSensorView ? 'contain' : 'cover',
+    });
+    if (!tap) return;
+
+    recordUserActivity();
+    setFocusIndicator({
+      x: tap.uiX,
+      y: tap.uiY,
+      key: Date.now(),
+    });
+    if (focusIndicatorTimerRef.current !== null) {
+      window.clearTimeout(focusIndicatorTimerRef.current);
+    }
+    focusIndicatorTimerRef.current = window.setTimeout(() => {
+      if (isMountedRef.current) {
+        setFocusIndicator(null);
+      }
+      focusIndicatorTimerRef.current = null;
+    }, 1100);
+
+    const track = videoTrackRef.current;
+    if (!track || track.readyState !== 'live') return;
+
+    void applyTapToFocusConstraint(
+      track,
+      constraintStateRef.current,
+      trackCapabilitiesRef.current,
+      { x: tap.x, y: tap.y }
+    ).then((res) => {
+      if (res.focusModeApplied === 'single-shot') {
+        if (focusRestoreTimerRef.current !== null) {
+          window.clearTimeout(focusRestoreTimerRef.current);
+        }
+        focusRestoreTimerRef.current = window.setTimeout(() => {
+          focusRestoreTimerRef.current = null;
+          if (isMountedRef.current && videoTrackRef.current?.readyState === 'live') {
+            void syncUnifiedTrackConstraints({ showMismatchOnce: false });
+          }
+        }, 900);
+      }
+    });
+  };
+
+  const handleCycleBackLens = () => {
+    setShowMoreMenu(false);
+    if (backLensCandidates.length < 2) return;
+    const currentId = activeDeviceIdRef.current || settings.selectedCameraDeviceId || '';
+    const curIdx = backLensCandidates.findIndex((c) => c.deviceId === currentId);
+    const nextCand =
+      backLensCandidates[(curIdx + 1) % backLensCandidates.length];
+    if (!nextCand) return;
+
+    saveCameraDiagnostics({ selectedCameraDeviceId: nextCand.deviceId });
+    if (onUpdateSettings) {
+      void onUpdateSettings({ selectedCameraDeviceId: nextCand.deviceId });
+    } else {
+      void startCamera({
+        silentBackground: false,
+        lockedDeviceId: nextCand.deviceId,
+      });
+    }
+  };
+
   const toolbarOnLeft = settings.cameraToolbarSide === 'left';
+  const useFullSensorView = settings.cameraFullSensorView !== false;
+  const activeCaptureModeSetting = resolveCaptureMode(settings.captureMode);
 
   return (
     <div
@@ -2768,17 +2920,35 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
         playsInline
         muted
         autoPlay
-        className={`w-full h-full object-cover ${
-          cameraState === 'active' ? 'opacity-100' : 'opacity-0'
-        }`}
+        onClick={handleVideoTapToFocus}
+        className={`w-full h-full ${
+          useFullSensorView ? 'object-contain' : 'object-cover'
+        } ${cameraState === 'active' ? 'opacity-100' : 'opacity-0'}`}
       />
+
+      {/* Tap-to-Focus Reticle Indicator (non-animated over video, static 1.1s display) */}
+      {cameraState === 'active' && focusIndicator && (
+        <div
+          key={focusIndicator.key}
+          data-testid="camera-focus-ring"
+          style={{
+            left: `${focusIndicator.x}px`,
+            top: `${focusIndicator.y}px`,
+          }}
+          className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-1/2 w-14 h-14 rounded-2xl border-2 border-emerald-400 flex items-center justify-center"
+        >
+          <Focus className="w-4 h-4 text-emerald-300" />
+        </div>
+      )}
 
       {/* Instant Freeze-Frame Canvas Overlay covering the viewfinder on shutter press */}
       <canvas
         ref={freezeOverlayCanvasRef}
         data-testid="camera-freeze-overlay"
         style={{ opacity: 0 }}
-        className="pointer-events-none absolute inset-0 w-full h-full object-cover z-20"
+        className={`pointer-events-none absolute inset-0 w-full h-full ${
+          useFullSensorView ? 'object-contain' : 'object-cover'
+        } z-20`}
       />
 
       {/* 120ms White Shutter Feedback Overlay */}
@@ -3044,10 +3214,71 @@ export const CameraScreen: React.FC<CameraScreenProps> = ({
               />
               <div
                 data-testid="camera-more-menu"
-                className={`absolute top-1/2 -translate-y-1/2 z-30 w-56 rounded-2xl bg-slate-900/95 border border-white/15 p-1.5 flex flex-col gap-1 text-white text-xs font-bold ${
+                className={`absolute top-1/2 -translate-y-1/2 z-30 w-60 rounded-2xl bg-slate-900/95 border border-white/15 p-1.5 flex flex-col gap-1 text-white text-xs font-bold ${
                   toolbarOnLeft ? 'left-16' : 'right-16'
                 }`}
               >
+                {onUpdateSettings && (
+                  <button
+                    type="button"
+                    data-testid="camera-quick-capture-mode-btn"
+                    onClick={() => {
+                      const nextMode =
+                        activeCaptureModeSetting === 'high-quality'
+                          ? 'fast'
+                          : 'high-quality';
+                      setShowMoreMenu(false);
+                      void onUpdateSettings({ captureMode: nextMode });
+                    }}
+                    className="w-full min-h-[42px] px-3 rounded-xl flex items-center justify-between gap-2 text-right"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-emerald-400 shrink-0" />
+                      <span>نمط الالتقاط</span>
+                    </span>
+                    <span className="text-[11px] font-extrabold text-emerald-300">
+                      {activeCaptureModeSetting === 'high-quality'
+                        ? 'جودة عالية'
+                        : 'سريع'}
+                    </span>
+                  </button>
+                )}
+                {onUpdateSettings && (
+                  <button
+                    type="button"
+                    data-testid="camera-quick-full-sensor-btn"
+                    onClick={() => {
+                      setShowMoreMenu(false);
+                      void onUpdateSettings({
+                        cameraFullSensorView: !useFullSensorView,
+                      });
+                    }}
+                    className="w-full min-h-[42px] px-3 rounded-xl flex items-center justify-between gap-2 text-right"
+                  >
+                    <span className="flex items-center gap-2">
+                      {useFullSensorView ? (
+                        <Minimize2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                      ) : (
+                        <Maximize2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                      )}
+                      <span>إطار التصوير</span>
+                    </span>
+                    <span className="text-[11px] font-extrabold text-emerald-300">
+                      {useFullSensorView ? 'كامل المستشعر' : 'ملء الشاشة'}
+                    </span>
+                  </button>
+                )}
+                {backLensCandidates.length > 1 && (
+                  <button
+                    type="button"
+                    data-testid="camera-cycle-lens-btn"
+                    onClick={handleCycleBackLens}
+                    className="w-full min-h-[42px] px-3 rounded-xl flex items-center gap-2.5 text-right"
+                  >
+                    <SwitchCamera className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <span>تبديل العدسة الخلفية</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   data-testid="camera-native-btn"

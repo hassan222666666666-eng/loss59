@@ -17,6 +17,7 @@ import {
   markPhotosDoneBulk,
   savePhoto,
 } from '../db';
+import { filterActivePhotos } from '../db/photoCleanup';
 import { rotateDataUrl90CW } from '../camera/imageCompression';
 import {
   MAX_SAVED_PHOTO_LONG_SIDE,
@@ -40,6 +41,7 @@ interface LogScreenProps {
   refreshSignal: number;
   focusPhotoId?: string | null;
   onClearFocusPhoto?: () => void;
+  onPhotosChanged?: () => void;
 }
 
 export function isPhotoDone(photo: ShelfPhoto): boolean {
@@ -125,6 +127,7 @@ export const LogScreen: React.FC<LogScreenProps> = ({
   refreshSignal,
   focusPhotoId,
   onClearFocusPhoto,
+  onPhotosChanged,
 }) => {
   const [photos, setPhotos] = useState<ShelfPhoto[]>([]);
   const [filter, setFilter] = useState<LogFilter>('all');
@@ -163,7 +166,7 @@ export const LogScreen: React.FC<LogScreenProps> = ({
 
   const loadData = useCallback(async () => {
     const allPhotos = await getAllPhotos();
-    setPhotos(allPhotos);
+    setPhotos(filterActivePhotos(allPhotos));
     setLoading(false);
   }, []);
 
@@ -271,6 +274,7 @@ export const LogScreen: React.FC<LogScreenProps> = ({
       setUndoDeletedPhoto(null);
     }, 5500);
     await loadData();
+    onPhotosChanged?.();
   };
 
   const handleUndoDelete = async () => {
@@ -282,6 +286,7 @@ export const LogScreen: React.FC<LogScreenProps> = ({
     }
     await savePhoto(restored);
     await loadData();
+    onPhotosChanged?.();
   };
 
   const handleBulkComplete = async () => {
@@ -290,6 +295,7 @@ export const LogScreen: React.FC<LogScreenProps> = ({
     await markPhotosDoneBulk(selectedPhotos);
     handleCancelSelection();
     await loadData();
+    onPhotosChanged?.();
   };
 
   const handleBulkDelete = async () => {
@@ -298,6 +304,7 @@ export const LogScreen: React.FC<LogScreenProps> = ({
     await deletePhotosBulk(ids);
     handleCancelSelection();
     await loadData();
+    onPhotosChanged?.();
   };
 
   const activePhoto = useMemo(
@@ -562,22 +569,13 @@ export const LogScreen: React.FC<LogScreenProps> = ({
                             isDone ? 'grayscale' : ''
                           }`}
                         >
-                          {photo.dataUrl ? (
-                            <img
-                              src={photo.thumbnailDataUrl || photo.dataUrl}
-                              alt="صورة الرف"
-                              decoding="async"
-                              loading="lazy"
-                              className="w-full h-auto max-h-[56vh] object-contain block"
-                            />
-                          ) : (
-                            <div className="w-full py-12 flex flex-col items-center justify-center gap-2 text-slate-400">
-                              <Camera className="w-8 h-8 opacity-60" />
-                              <span className="text-xs font-semibold">
-                                تم تنظيف الصورة لتوفير المساحة
-                              </span>
-                            </div>
-                          )}
+                          <img
+                            src={photo.thumbnailDataUrl || photo.dataUrl}
+                            alt="صورة الرف"
+                            decoding="async"
+                            loading="lazy"
+                            className="w-full h-auto max-h-[56vh] object-contain block"
+                          />
 
                           {photo.enhancementStatus === 'pending' && photo.dataUrl && (
                             <div

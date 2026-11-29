@@ -14,12 +14,31 @@ export const AUTO_FLASH_DEFAULTS = {
   maxHighLumaThreshold: 215,
   maxDarkRatioToTurnOff: 0.08,
   sampleIntervalMs: 500,
+  highResSampleIntervalMs: 1200,
+  stableSampleIntervalMs: 1500,
   veryDarkHoldMs: 200,
   turnOnHoldMs: 400,
   turnOffHoldMs: 1000,
   exposureSettleAfterOnMs: 1400,
   flickerCooldownMs: 2200,
 } as const;
+
+export function computeAutoFlashReadbackIntervalMs(input: {
+  videoWidth: number;
+  targetFps: number;
+  stableCount: number;
+}): number {
+  const highResOrFps = input.videoWidth >= 1920 || input.targetFps >= 60;
+  if (highResOrFps) {
+    return input.stableCount >= 3
+      ? AUTO_FLASH_DEFAULTS.stableSampleIntervalMs
+      : AUTO_FLASH_DEFAULTS.highResSampleIntervalMs;
+  }
+  if (input.stableCount >= 4) {
+    return 1000;
+  }
+  return AUTO_FLASH_DEFAULTS.sampleIntervalMs;
+}
 
 export interface BrightnessMetrics {
   avgLuma: number;

@@ -9,7 +9,6 @@ import {
   getSavedWhatsAppRecipients,
   saveWhatsAppRecipients,
 } from '../notes/whatsapp';
-import { getCutoffDateKey } from '../../utils/arabicText';
 import { buildMusicBackupTracks } from '../music/musicLogic';
 import {
   getAllMusicLists,
@@ -30,6 +29,11 @@ import {
   sanitizePhotoRecord,
   sanitizeSettingsRecord,
 } from './backupSanitizer';
+import {
+  filterActivePhotos,
+  isGhostPhotoRecord,
+  partitionPhotosForCleanup,
+} from './photoCleanup';
 import {
   computeStorageBreakdown,
   StorageBreakdown,
@@ -239,19 +243,7 @@ export async function savePhotosBatch(photos: ShelfPhoto[]): Promise<void> {
   });
 }
 
-export async function getPhotoById(photoId: string): Promise<ShelfPhoto | null> {
-  const db = await initDB();
-  return new Promise((resolve) => {
-    const tx = db.transaction('photos', 'readonly');
-    const req = tx.objectStore('photos').get(photoId);
-    req.onsuccess = () => {
-      resolve(sanitizePhotoRecord(req.result));
-    };
-    req.onerror = () => resolve(null);
-  });
-}
-
-export async function getAllPhotos(): Promise<ShelfPhoto[]> {
+async function getAllPhotoRecordsRaw(): Promise<ShelfPhoto[]> {
   const db = await initDB();
   return new Promise((resolve) => {
     const tx = db.transaction('photos', 'readonly');
@@ -265,6 +257,24 @@ export async function getAllPhotos(): Promise<ShelfPhoto[]> {
     };
     req.onerror = () => resolve([]);
   });
+}
+
+export async function getPhotoById(photoId: string): Promise<ShelfPhoto | null> {
+  const db = await initDB();
+  return new Promise((resolve) => {
+    const tx = db.transaction('photos', 'readonly');
+    const req = tx.objectStore('photos').get(photoId);
+    req.onsuccess = () => {
+      const clean = sanitizePhotoRecord(req.result);
+      resolve(clean && !isGhostPhotoRecord(clean) ? clean : null);
+    };
+    req.onerror = () => resolve(null);
+  });
+}
+
+export async function getAllPhotos(): Promise<ShelfPhoto[]> {
+  const raw = await getAllPhotoRecordsRaw();
+  return filterActivePhotos(raw);
 }
 
 export async function deletePhotoById(photoId: string): Promise<void> {
@@ -306,41 +316,44 @@ export async function markPhotosDoneBulk(photos: ShelfPhoto[]): Promise<void> {
 }
 
 /**
- * Strips heavy image blobs (dataUrl) from expired completed photos while
- * NEVER deleting photos not marked done or notes.
+ * Permanently deletes expired completed photos AND any orphaned empty ghost records
+ * from IndexedDB while NEVER deleting unfinished photos or notes.
  */
 export async function cleanupExpiredDonePhotos(
   keepDays: number,
   ignoreAgeCutoff: boolean = false
 ): Promise<number> {
-  const db = await initDB();
-  const allPhotos = await getAllPhotos();
-  const cutoffDateKey = getCutoffDateKey(keepDays, Date.now());
-
-  const eligible = allPhotos.filter((p) => {
-    if (!p.dataUrl || p.imageCleaned) return false;
-    if (p.done !== true) return false;
-    if (!ignoreAgeCutoff && p.dateKey >= cutoffDateKey) return false;
-    return true;
+  const rawPhotos = await getAllPhotoRecordsRaw();
+  const { deleteIds } = partitionPhotosForCleanup({
+    photos: rawPhotos,
+    keepDays,
+    ignoreAgeCutoff,
+    autoDeleteEnabled: true,
   });
 
-  if (eligible.length === 0) return 0;
+  if (deleteIds.length === 0) return 0;
 
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction('photos', 'readwrite');
-    const store = tx.objectStore('photos');
-    for (const p of eligible) {
-      store.put({
-        ...p,
-        dataUrl: '',
-        thumbnailDataUrl: '',
-        originalDataUrl: '',
-        imageCleaned: true,
-      });
-    }
-    tx.oncomplete = () => resolve(eligible.length);
-    tx.onerror = () => reject(tx.error);
+  await deletePhotosBulk(deleteIds);
+  return deleteIds.length;
+}
+
+/**
+ * Deletes only orphaned ghost records (empty dataUrl / legacy imageCleaned)
+ * without touching valid active or completed photos.
+ */
+export async function cleanupGhostPhotoRecordsOnly(): Promise<number> {
+  const rawPhotos = await getAllPhotoRecordsRaw();
+  const { deleteIds } = partitionPhotosForCleanup({
+    photos: rawPhotos,
+    keepDays: 1,
+    ignoreAgeCutoff: false,
+    autoDeleteEnabled: false,
   });
+
+  if (deleteIds.length === 0) return 0;
+
+  await deletePhotosBulk(deleteIds);
+  return deleteIds.length;
 }
 
 // ----------------- NOTES -----------------

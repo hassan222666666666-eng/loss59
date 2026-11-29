@@ -6,16 +6,18 @@ export type KeepPhotosDays = 1 | 3 | 7;
 
 export type CaptureMode = 'high-quality' | 'fast';
 
-export type PreviewResolutionSetting = 'auto' | '1080p' | '720p';
+export type PreviewResolutionSetting = 'auto' | 'max' | '1080p' | '720p';
 
 export type CameraIdleTimeoutSec = 30 | 60 | 120 | 0;
 
-export type PreviewFrameRateSetting = 30 | 24 | 15;
+export type PreviewFrameRateSetting = 60 | 30 | 24 | 15;
 
 export type BatterySaverMode = 'off' | 'auto' | 'always';
 
 export type PhotoEnhanceLevel = 'off' | 'light' | 'medium' | 'strong';
 export type PhotoEnhancementStatus = 'pending' | 'enhanced' | 'unenhanced';
+
+export type AppTheme = 'auto' | 'light' | 'sky' | 'dark' | 'black-gold';
 
 export interface ShelfPhoto {
   id: string;
@@ -94,12 +96,14 @@ export type MusicFabColorId =
   | 'teal-violet';
 
 export interface AppSettings {
+  appTheme?: AppTheme;
   captureMode?: CaptureMode;
   previewResolution?: PreviewResolutionSetting;
   previewFrameRate?: PreviewFrameRateSetting;
   cameraIdleTimeoutSec?: CameraIdleTimeoutSec;
   batterySaverMode?: BatterySaverMode;
   cameraHighQuality?: boolean;
+  cameraFullSensorView?: boolean;
   cameraToolbarSide?: CameraToolbarSide;
   selectedCameraDeviceId?: string;
   continuousMode: boolean;
@@ -129,12 +133,14 @@ export interface AppSettings {
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
+  appTheme: 'auto',
   captureMode: 'fast',
   previewResolution: 'auto',
   previewFrameRate: 24,
   cameraIdleTimeoutSec: 60,
   batterySaverMode: 'auto',
   cameraHighQuality: true,
+  cameraFullSensorView: true,
   cameraToolbarSide: 'right',
   continuousMode: true,
   autoFlash: true,

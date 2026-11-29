@@ -14,6 +14,7 @@ import {
   HardDrive,
   Image as ImageIcon,
   Music,
+  Palette,
   RotateCcw,
   SlidersHorizontal,
   Smartphone,
@@ -98,6 +99,11 @@ import {
   PwaDiagnosticsSnapshot,
   runLivePwaDiagnostics,
 } from '../../pwa/pwaDiagnostics';
+import {
+  APP_THEME_OPTIONS,
+  resolveAppTheme,
+  sanitizeAppThemeSetting,
+} from '../theme/appTheme';
 
 interface SettingsScreenProps {
   settings: AppSettings;
@@ -129,7 +135,13 @@ const KEEP_OPTIONS: Array<{ days: 1 | 3 | 7; label: string }> = [
 
 const MUSIC_MAX_OPTIONS_MB = [250, 500, 1000, 2000] as const;
 
-type SettingsSectionKey = 'camera' | 'photos' | 'notes' | 'music' | 'data';
+type SettingsSectionKey =
+  | 'camera'
+  | 'appearance'
+  | 'photos'
+  | 'notes'
+  | 'music'
+  | 'data';
 
 export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   settings,
@@ -158,6 +170,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     Record<SettingsSectionKey, boolean>
   >({
     camera: true,
+    appearance: false,
     photos: false,
     notes: false,
     music: false,
@@ -531,8 +544,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       showMessage(
         'success',
         cleaned > 0
-          ? 'تم تنظيف الصور المكتملة بنجاح مع الحفاظ على السجلات والملاحظات.'
-          : 'لا توجد صور مكتملة تحتاج إلى تنظيف حالياً.'
+          ? `تم حذف ${cleaned} ${cleaned === 1 ? 'صورة مكتملة' : 'صور مكتملة'} وتفريغ مساحتها مع الحفاظ على الملاحظات.`
+          : 'لا توجد صور مكتملة تحتاج إلى حذف حالياً.'
       );
     } catch {
       showMessage('error', 'تعذر تنظيف التخزين.');
@@ -939,10 +952,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 <div className="text-sm font-bold text-slate-900 dark:text-white">
                   دقة المعاينة
                 </div>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-4 gap-1.5">
                   {(
                     [
                       { value: 'auto', label: 'تلقائي' },
+                      { value: 'max', label: 'أعلى دقة' },
                       { value: '1080p', label: '1080p' },
                       { value: '720p', label: '720p' },
                     ] as const satisfies ReadonlyArray<{
@@ -961,9 +975,12 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                           onUpdateSettings({
                             previewResolution: opt.value,
                             cameraHighQuality: opt.value !== '720p',
+                            ...(opt.value === 'max'
+                              ? { captureMode: 'high-quality' as const }
+                              : {}),
                           })
                         }
-                        className={`min-h-[44px] px-3 rounded-2xl text-xs font-extrabold transition ${
+                        className={`min-h-[44px] px-2 rounded-2xl text-xs font-extrabold transition ${
                           active
                             ? 'bg-emerald-500 text-white shadow-sm'
                             : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
@@ -974,6 +991,36 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                     );
                   })}
                 </div>
+                {effectivePreviewRes === 'max' && (
+                  <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                    معاينة سلسة بدقة 1080p بدون لاغ، مع التقاط الصورة بدقة الحساس الكاملة (12MP+ حتى 4K) عند التصوير.
+                  </p>
+                )}
+              </div>
+
+              {/* عرض كامل المستشعر بدون قصّ */}
+              <div
+                data-testid="settings-full-sensor-view"
+                className="p-4 flex items-center justify-between gap-4 min-h-[64px]"
+              >
+                <div className="min-w-0">
+                  <div className="text-sm font-bold text-slate-900 dark:text-white">
+                    عرض كامل المستشعر (بدون قصّ)
+                  </div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400">
+                    يعرض كامل إطار الكاميرا بوضوح دون قصّ الأطراف أو تمديد الصورة
+                  </div>
+                </div>
+                {renderToggle(
+                  settings.cameraFullSensorView !== false,
+                  () =>
+                    onUpdateSettings({
+                      cameraFullSensorView: !(
+                        settings.cameraFullSensorView !== false
+                      ),
+                    }),
+                  'عرض كامل المستشعر (بدون قصّ)'
+                )}
               </div>
 
               {/* نمط الالتقاط */}
@@ -1149,9 +1196,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                     </span>
                   )}
                 </div>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-4 gap-1.5">
                   {(
                     [
+                      { value: 60, label: '60 فائق' },
                       { value: 30, label: '30' },
                       { value: 24, label: '24' },
                       { value: 15, label: '15 توفير' },
@@ -1170,7 +1218,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                         onClick={() =>
                           onUpdateSettings({ previewFrameRate: opt.value })
                         }
-                        className={`min-h-[42px] px-3 rounded-xl text-xs font-extrabold transition ${
+                        className={`min-h-[42px] px-2 rounded-xl text-xs font-extrabold transition ${
                           active
                             ? 'bg-emerald-500 text-white shadow-sm'
                             : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
@@ -1181,6 +1229,14 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                     );
                   })}
                 </div>
+                {configuredFrameRate === 60 && !isBatterySaverOn && (
+                  <p
+                    data-testid="preview-fps-60-note"
+                    className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed"
+                  >
+                    يعمل بـ 60 إطار/ث عندما تدعمه عدسة الهاتف والمتصفح، وينخفض تلقائياً لأعلى معدل متاح عند ضعف الإضاءة أو تقييد الجهاز.
+                  </p>
+                )}
               </div>
 
               {/* توفير البطارية */}
@@ -1681,7 +1737,140 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           )}
         </section>
 
-        {/* 2) الصور (مطوي افتراضياً) */}
+        {/* 2) المظهر والألوان (مطوي افتراضياً) */}
+        <section
+          data-testid="settings-section-appearance"
+          className="bg-white dark:bg-slate-900 rounded-[20px] border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden"
+        >
+          {renderCardHeader(
+            'appearance',
+            'المظهر والألوان',
+            <Palette className="w-5 h-5" />
+          )}
+
+          {openSections.appearance && (() => {
+            const currentThemeSetting = sanitizeAppThemeSetting(
+              settings.appTheme
+            );
+            const systemPrefersDark =
+              typeof window !== 'undefined' &&
+              window.matchMedia('(prefers-color-scheme: dark)').matches;
+            const resolvedActiveTheme = resolveAppTheme(
+              currentThemeSetting,
+              systemPrefersDark
+            );
+            const resolvedActiveLabel =
+              APP_THEME_OPTIONS.find((opt) => opt.id === resolvedActiveTheme)
+                ?.label || 'الوضع الداكن';
+
+            return (
+              <div className="divide-y divide-slate-100 dark:divide-slate-800 border-t border-slate-100 dark:border-slate-800">
+                <div className="p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-bold text-slate-900 dark:text-white">
+                      نمط المظهر
+                    </span>
+                    <span
+                      data-testid="settings-active-theme-label"
+                      className="text-xs font-extrabold text-emerald-600 dark:text-emerald-400"
+                    >
+                      {currentThemeSetting === 'auto'
+                        ? `تلقائي (${resolvedActiveLabel})`
+                        : resolvedActiveLabel}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {APP_THEME_OPTIONS.map((opt) => {
+                      const isExplicitSelected =
+                        currentThemeSetting === opt.id;
+                      const isCurrentlyApplied =
+                        resolvedActiveTheme === opt.id;
+
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          data-testid={`settings-theme-${opt.id}`}
+                          aria-pressed={isExplicitSelected}
+                          onClick={() =>
+                            onUpdateSettings({ appTheme: opt.id })
+                          }
+                          className={`rounded-2xl p-2.5 text-right border transition active:scale-[0.98] flex flex-col gap-2 ${
+                            isExplicitSelected
+                              ? 'border-emerald-500 ring-2 ring-emerald-500/30 bg-emerald-500/10'
+                              : isCurrentlyApplied
+                              ? 'border-emerald-400/80 bg-slate-50 dark:bg-slate-800/80'
+                              : 'border-slate-200 dark:border-slate-700/70 bg-slate-50/70 dark:bg-slate-800/40'
+                          }`}
+                        >
+                          {/* Miniature live palette card */}
+                          <div
+                            data-theme-swatch={opt.id}
+                            className={`${opt.swatchClass} w-full`}
+                            aria-hidden="true"
+                          >
+                            <div className="flex items-center justify-between gap-1.5">
+                              <span className="swatch-title h-1.5 w-10 rounded-full opacity-90" />
+                              <span className="swatch-accent w-2.5 h-2.5 rounded-full shrink-0" />
+                            </div>
+                            <div className="swatch-card rounded-lg border p-1.5 space-y-1">
+                              <span className="swatch-line block h-1.5 w-3/4 rounded-full opacity-80" />
+                              <span className="swatch-line block h-1.5 w-1/2 rounded-full opacity-55" />
+                            </div>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-1.5 px-0.5">
+                            <div className="min-w-0">
+                              <div className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
+                                {opt.label}
+                              </div>
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                                {opt.subtitle}
+                              </div>
+                            </div>
+                            {isExplicitSelected && (
+                              <span className="w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center shrink-0">
+                                <Check className="w-3 h-3" />
+                              </span>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* تلقائي حسب مظهر الجهاز */}
+                <div className="p-4 flex items-center justify-between gap-4 min-h-[60px]">
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold text-slate-900 dark:text-white">
+                      تلقائي حسب مظهر الجهاز
+                    </div>
+                    <div className="text-xs text-slate-500 dark:text-slate-400">
+                      التبديل تلقائياً بين الأبيض والداكن مع النظام
+                    </div>
+                  </div>
+                  {renderToggle(
+                    currentThemeSetting === 'auto',
+                    () =>
+                      onUpdateSettings({
+                        appTheme:
+                          currentThemeSetting === 'auto'
+                            ? systemPrefersDark
+                              ? 'dark'
+                              : 'light'
+                            : 'auto',
+                      }),
+                    'تلقائي حسب مظهر الجهاز'
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+        </section>
+
+        {/* 3) الصور (مطوي افتراضياً) */}
         <section
           data-testid="settings-section-photos"
           className="bg-white dark:bg-slate-900 rounded-[20px] border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden"
@@ -1701,7 +1890,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                         حذف الصور القديمة تلقائياً
                       </div>
                       <div className="text-xs text-slate-500 dark:text-slate-400">
-                        للصور المكتملة فقط
+                        تُحذف الصور المكتملة نهائياً من السجل والتخزين
                       </div>
                     </div>
                   </div>

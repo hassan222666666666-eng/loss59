@@ -10,6 +10,8 @@ import {
 } from '../../types';
 import { DEFAULT_MUSIC_MAX_STORAGE_MB } from '../music/musicLogic';
 import { MusicBackupSection } from '../music/types';
+import { sanitizeAppThemeSetting } from '../theme/appTheme';
+import { isGhostPhotoRecord } from './photoCleanup';
 
 export const LEGACY_AI_CLEANUP_STORAGE_KEY = 'naqs_legacy_ai_cleaned_v1';
 
@@ -170,6 +172,7 @@ export function sanitizeSettingsRecord(
       : 'medium';
 
   const previewResolution: PreviewResolutionSetting =
+    s.previewResolution === 'max' ||
     s.previewResolution === '1080p' ||
     s.previewResolution === '720p' ||
     s.previewResolution === 'auto'
@@ -181,9 +184,11 @@ export function sanitizeSettingsRecord(
   return {
     ...DEFAULT_SETTINGS,
     ...s,
+    appTheme: sanitizeAppThemeSetting(s.appTheme),
     captureMode: s.captureMode === 'high-quality' ? 'high-quality' : 'fast',
     previewResolution,
     previewFrameRate:
+      s.previewFrameRate === 60 ||
       s.previewFrameRate === 30 ||
       s.previewFrameRate === 24 ||
       s.previewFrameRate === 15
@@ -206,10 +211,14 @@ export function sanitizeSettingsRecord(
     cameraHighQuality:
       previewResolution === '720p'
         ? false
-        : previewResolution === '1080p'
+        : previewResolution === '1080p' || previewResolution === 'max'
         ? true
         : s.cameraHighQuality !== undefined
         ? Boolean(s.cameraHighQuality)
+        : true,
+    cameraFullSensorView:
+      s.cameraFullSensorView !== undefined
+        ? Boolean(s.cameraFullSensorView)
         : true,
     cameraToolbarSide: s.cameraToolbarSide === 'left' ? 'left' : 'right',
     photoEnhanceLevel,
@@ -262,7 +271,9 @@ export function normalizeImportedBackup(
   const photos: ShelfPhoto[] = [];
   for (const item of rawPhotos) {
     const cleanPhoto = sanitizePhotoRecord(item);
-    if (cleanPhoto) photos.push(cleanPhoto);
+    if (cleanPhoto && !isGhostPhotoRecord(cleanPhoto)) {
+      photos.push(cleanPhoto);
+    }
   }
 
   const rawNotes = Array.isArray(raw.notes) ? raw.notes : [];

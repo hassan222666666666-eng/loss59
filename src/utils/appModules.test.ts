@@ -9,6 +9,14 @@ import {
   shouldRegisterServiceWorker,
   validateManifestPayload,
 } from '../pwa/pwaDiagnostics';
+import {
+  APP_THEME_OPTIONS,
+  applyAppThemeToDocument,
+  getThemeMetaColor,
+  isDarkAppTheme,
+  resolveAppTheme,
+  sanitizeAppThemeSetting,
+} from '../modules/theme/appTheme';
 import { computeLaplacianVariance } from '../modules/camera/blurDetection';
 import {
   calculateTargetDimensions,
@@ -16,7 +24,13 @@ import {
 } from '../modules/camera/imageCompression';
 import { computeStorageBreakdown } from '../modules/db/storageStats';
 import {
+  filterActivePhotos,
+  isGhostPhotoRecord,
+  partitionPhotosForCleanup,
+} from '../modules/db/photoCleanup';
+import {
   AUTO_FLASH_DEFAULTS,
+  computeAutoFlashReadbackIntervalMs,
   computeBrightnessMetricsFromRgba,
   createInitialAutoFlashState,
   isSceneDimForTorch,
@@ -120,6 +134,7 @@ import {
   computeVideoFrameStats,
   createAdaptivePreviewState,
   formatPerfReportText,
+  formatPreviewResolutionLabel,
   getTargetPreviewDims,
   resolvePreviewResolutionSetting,
   stepAdaptivePreviewState,
@@ -171,8 +186,11 @@ import {
   resolveEnhanceLevel,
 } from '../modules/camera/photoEnhancement';
 import {
+  applyTapToFocusConstraint,
   applyUnifiedTrackConstraints,
   buildUnifiedAdvancedConstraints,
+  clampNormalizedFocusPoint,
+  computeVideoNormalizedTapPoint,
   createDefaultCameraConstraintState,
   formatConstraintsError,
 } from '../modules/camera/cameraConstraints';
@@ -3200,3 +3218,332 @@ test('music duplicate prevention catches identical content hashes, normalized ti
   assert.equal(isDuplicateRadioStation(existing, 'https://example.com/stream'), true);
   assert.equal(isDuplicateRadioStation(existing, 'https://example.com/other'), false);
 });
+
+test('60fps camera constraints, max preview resolution, full-sensor setting sanitizer, and tap-to-focus work cleanly', async () => {
+  assert.equal(resolvePreviewFrameRateSetting(60), 60);
+  assert.equal(resolvePreviewResolutionSetting('max'), 'max');
+  assert.equal(formatPreviewResolutionLabel('max'), 'أعلى دقة');
+  // Preview stays decoupled at smooth 1080p while capture uses full sensor takePhoto()
+  assert.deepEqual(getTargetPreviewDims('max', 60), {
+    width: 1920,
+    height: 1080,
+    frameRate: 60,
+  });
+
+  // 'max' @ 60fps uses 1080p + ideal 60 on primary attempt and falls back cleanly to 720p + ideal 30
+  const attemptsMax60 = buildCameraConstraintAttempts('max', null, 60);
+  const firstMaxVideo = attemptsMax60[0].video as MediaTrackConstraints;
+  const secondMaxVideo = attemptsMax60[1].video as MediaTrackConstraints;
+  assert.deepEqual(firstMaxVideo.width, { min: 1280, ideal: 1920 });
+  assert.deepEqual(firstMaxVideo.height, { min: 720, ideal: 1080 });
+  assert.deepEqual(firstMaxVideo.frameRate, { ideal: 60 });
+  assert.deepEqual(secondMaxVideo.width, { ideal: 1280 });
+  assert.deepEqual(secondMaxVideo.height, { ideal: 720 });
+  assert.deepEqual(secondMaxVideo.frameRate, { ideal: 30 });
+
+  const locked60 = buildCameraConstraintAttempts('max', 'rear-cam-1', 60);
+  assert.deepEqual((locked60[0].video as MediaTrackConstraints).frameRate, { ideal: 60 });
+  assert.deepEqual((locked60[1].video as MediaTrackConstraints).frameRate, { ideal: 30 });
+
+  // GPU readback throttling backs off on 1080p/60fps & stable lighting while staying responsive on changing low-res scenes
+  assert.equal(
+    computeAutoFlashReadbackIntervalMs({ videoWidth: 1280, targetFps: 30, stableCount: 0 }),
+    500
+  );
+  assert.equal(
+    computeAutoFlashReadbackIntervalMs({ videoWidth: 1280, targetFps: 30, stableCount: 4 }),
+    1000
+  );
+  assert.equal(
+    computeAutoFlashReadbackIntervalMs({ videoWidth: 1920, targetFps: 30, stableCount: 0 }),
+    1200
+  );
+  assert.equal(
+    computeAutoFlashReadbackIntervalMs({ videoWidth: 1920, targetFps: 60, stableCount: 3 }),
+    1500
+  );
+
+  // Sanitizer accepts 60fps, 'max' resolution, and cameraFullSensorView boolean (default true)
+  const sanitizedDefault = sanitizeSettingsRecord({});
+  assert.equal(sanitizedDefault.cameraFullSensorView, true);
+  const sanitized60 = sanitizeSettingsRecord({
+    previewFrameRate: 60,
+    previewResolution: 'max',
+    cameraFullSensorView: false,
+  });
+  assert.equal(sanitized60.previewFrameRate, 60);
+  assert.equal(sanitized60.previewResolution, 'max');
+  assert.equal(sanitized60.cameraHighQuality, true);
+  assert.equal(sanitized60.cameraFullSensorView, false);
+
+  // Tap-to-focus point clamping and object-contain coordinate normalization
+  assert.deepEqual(clampNormalizedFocusPoint({ x: -0.2, y: 1.5 }), {
+    x: 0.05,
+    y: 0.95,
+  });
+  const letterboxTap = computeVideoNormalizedTapPoint({
+    clientX: 195,
+    clientY: 400,
+    rectLeft: 0,
+    rectTop: 0,
+    rectWidth: 390,
+    rectHeight: 800,
+    videoWidth: 1600,
+    videoHeight: 1200,
+    objectFit: 'contain',
+  });
+  assert.ok(letterboxTap);
+  assert.equal(letterboxTap!.x, 0.5);
+  assert.equal(letterboxTap!.y, 0.5);
+
+  // Tap-to-focus constraint applies pointsOfInterest when supported and falls back smoothly if rejected
+  const sentConstraints: MediaTrackConstraints[] = [];
+  const resWithPoi = await applyTapToFocusConstraint(
+    {
+      readyState: 'live',
+      applyConstraints: async (c) => {
+        if (c) sentConstraints.push(c);
+      },
+    },
+    createDefaultCameraConstraintState(),
+    {
+      focusMode: ['continuous', 'single-shot'],
+      exposureMode: ['continuous'],
+      zoom: { min: 1, max: 4 },
+    },
+    { x: 0.25, y: 0.75 }
+  );
+  assert.equal(resWithPoi.applied, true);
+  assert.equal(resWithPoi.usedPointsOfInterest, true);
+  assert.equal(resWithPoi.focusModeApplied, 'single-shot');
+  const firstAdv = sentConstraints[0]?.advanced?.[0] as Record<string, unknown>;
+  assert.deepEqual(firstAdv.pointsOfInterest, [{ x: 0.25, y: 0.75 }]);
+  assert.equal(firstAdv.focusMode, 'single-shot');
+
+  // Rejection of pointsOfInterest falls back cleanly without throwing
+  let callCount = 0;
+  const resFallback = await applyTapToFocusConstraint(
+    {
+      readyState: 'live',
+      applyConstraints: async () => {
+        callCount++;
+        if (callCount === 1) throw new Error('OverconstrainedError: pointsOfInterest');
+      },
+    },
+    createDefaultCameraConstraintState(),
+    { focusMode: ['continuous'] },
+    { x: 0.4, y: 0.6 }
+  );
+  assert.equal(resFallback.applied, true);
+  assert.equal(resFallback.usedPointsOfInterest, false);
+  assert.equal(resFallback.focusModeApplied, 'continuous');
+});
+
+test('appTheme resolves auto and explicit themes, applies document classes cleanly, and preserves curated order', () => {
+  // Curated order: Light -> Sky -> Dark -> Black & Gold
+  assert.deepEqual(
+    APP_THEME_OPTIONS.map((o) => o.id),
+    ['light', 'sky', 'dark', 'black-gold']
+  );
+
+  // Sanitization
+  assert.equal(sanitizeAppThemeSetting('black-gold'), 'black-gold');
+  assert.equal(sanitizeAppThemeSetting('sky'), 'sky');
+  assert.equal(sanitizeAppThemeSetting('light'), 'light');
+  assert.equal(sanitizeAppThemeSetting('dark'), 'dark');
+  assert.equal(sanitizeAppThemeSetting('unknown-theme'), 'auto');
+
+  // Auto follows OS preference, explicit overrides
+  assert.equal(resolveAppTheme('auto', true), 'dark');
+  assert.equal(resolveAppTheme('auto', false), 'light');
+  assert.equal(resolveAppTheme('sky', true), 'sky');
+  assert.equal(resolveAppTheme('light', true), 'light');
+  assert.equal(resolveAppTheme('black-gold', false), 'black-gold');
+
+  assert.equal(isDarkAppTheme('light'), false);
+  assert.equal(isDarkAppTheme('sky'), false);
+  assert.equal(isDarkAppTheme('dark'), true);
+  assert.equal(isDarkAppTheme('black-gold'), true);
+
+  assert.equal(getThemeMetaColor('light', false), '#F7F8FA');
+  assert.equal(getThemeMetaColor('sky', false), '#EAF5FF');
+  assert.equal(getThemeMetaColor('dark', false), '#020617');
+  assert.equal(getThemeMetaColor('black-gold', false), '#050505');
+  assert.equal(getThemeMetaColor('sky', true), '#020617');
+  assert.equal(getThemeMetaColor('black-gold', true), '#050505');
+
+  // Sanitizer preserves valid themes and defaults invalid values
+  assert.equal(sanitizeSettingsRecord({ appTheme: 'black-gold' }).appTheme, 'black-gold');
+  assert.equal(sanitizeSettingsRecord({ appTheme: 'sky' }).appTheme, 'sky');
+  assert.equal(
+    sanitizeSettingsRecord({ appTheme: 'invalid' as unknown as 'auto' }).appTheme,
+    'auto'
+  );
+
+  // DOM class application test with mock document
+  const classSet = new Set<string>(['dark']);
+  const dataset: Record<string, string | undefined> = {};
+  let metaContent = '';
+  const mockDoc = {
+    documentElement: {
+      classList: {
+        toggle: (token: string, force?: boolean) => {
+          if (force === undefined) {
+            if (classSet.has(token)) classSet.delete(token);
+            else classSet.add(token);
+          } else if (force) {
+            classSet.add(token);
+          } else {
+            classSet.delete(token);
+          }
+        },
+        remove: (...tokens: string[]) => {
+          for (const t of tokens) classSet.delete(t);
+        },
+        add: (...tokens: string[]) => {
+          for (const t of tokens) classSet.add(t);
+        },
+      },
+      dataset,
+    },
+    querySelector: () => ({
+      setAttribute: (_name: string, value: string) => {
+        metaContent = value;
+      },
+    }),
+  };
+
+  applyAppThemeToDocument('sky', false, mockDoc);
+  assert.equal(classSet.has('dark'), false);
+  assert.equal(classSet.has('theme-sky'), true);
+  assert.equal(dataset.appTheme, 'sky');
+  assert.equal(metaContent, '#EAF5FF');
+
+  applyAppThemeToDocument('black-gold', false, mockDoc);
+  assert.equal(classSet.has('dark'), true);
+  assert.equal(classSet.has('theme-black-gold'), true);
+  assert.equal(classSet.has('theme-sky'), false);
+  assert.equal(dataset.appTheme, 'black-gold');
+  assert.equal(metaContent, '#050505');
+});
+
+test('photoCleanup physically deletes expired done photos and orphaned ghost records, zeroes storage, and skips ghost records on backup import', () => {
+  const refNov29 = new Date(2026, 10, 29, 10, 0, 0).getTime();
+
+  const ghostLegacy = {
+    id: 'ph_ghost_legacy',
+    sessionId: 's1',
+    timestamp: refNov29 - 86400000,
+    dateKey: '2026-11-28',
+    dataUrl: '',
+    thumbnailDataUrl: '',
+    originalDataUrl: '',
+    width: 1080,
+    height: 1920,
+    done: true,
+    imageCleaned: true,
+  };
+  const yesterdayDone = {
+    id: 'ph_yesterday_done',
+    sessionId: 's1',
+    timestamp: refNov29 - 86400000,
+    dateKey: '2026-11-28',
+    dataUrl: 'data:image/jpeg;base64,AAAA',
+    width: 1080,
+    height: 1920,
+    done: true,
+  };
+  const yesterdayUnfinished = {
+    id: 'ph_yesterday_unfinished',
+    sessionId: 's1',
+    timestamp: refNov29 - 86400000,
+    dateKey: '2026-11-28',
+    dataUrl: 'data:image/jpeg;base64,BBBB',
+    width: 1080,
+    height: 1920,
+    done: false,
+  };
+  const todayDone = {
+    id: 'ph_today_done',
+    sessionId: 's2',
+    timestamp: refNov29,
+    dateKey: '2026-11-29',
+    dataUrl: 'data:image/jpeg;base64,CCCC',
+    width: 1080,
+    height: 1920,
+    done: true,
+  };
+
+  assert.equal(isGhostPhotoRecord(ghostLegacy), true);
+  assert.equal(isGhostPhotoRecord(yesterdayDone), false);
+  assert.deepEqual(
+    filterActivePhotos([ghostLegacy, yesterdayDone]).map((p) => p.id),
+    ['ph_yesterday_done']
+  );
+
+  // Storage breakdown never counts ghost records
+  const ghostOnlyBreakdown = computeStorageBreakdown({
+    photos: [ghostLegacy],
+    notes: [],
+    audioBytes: 0,
+  });
+  assert.equal(ghostOnlyBreakdown.photosBytes, 0);
+  assert.equal(ghostOnlyBreakdown.totalBytes, 0);
+
+  // Day-2 auto cleanup with keepDays=1 deletes ghost + yesterday done, keeps yesterday unfinished & today done
+  const autoRes = partitionPhotosForCleanup({
+    photos: [ghostLegacy, yesterdayDone, yesterdayUnfinished, todayDone],
+    keepDays: 1,
+    ignoreAgeCutoff: false,
+    autoDeleteEnabled: true,
+    referenceTs: refNov29,
+  });
+  assert.deepEqual(autoRes.deleteIds, ['ph_ghost_legacy', 'ph_yesterday_done']);
+  assert.equal(autoRes.deletedGhostCount, 1);
+  assert.equal(autoRes.deletedExpiredCount, 1);
+  assert.deepEqual(
+    autoRes.remainingPhotos.map((p) => p.id),
+    ['ph_yesterday_unfinished', 'ph_today_done']
+  );
+
+  // Even when autoDeleteEnabled is false, ghost records are still purged
+  const ghostOnlyRes = partitionPhotosForCleanup({
+    photos: [ghostLegacy, yesterdayDone],
+    keepDays: 1,
+    ignoreAgeCutoff: false,
+    autoDeleteEnabled: false,
+    referenceTs: refNov29,
+  });
+  assert.deepEqual(ghostOnlyRes.deleteIds, ['ph_ghost_legacy']);
+
+  // Manual "مسح الصور المكتملة" (ignoreAgeCutoff=true) deletes todayDone too, keeps unfinished
+  const manualRes = partitionPhotosForCleanup({
+    photos: [ghostLegacy, yesterdayUnfinished, todayDone],
+    keepDays: 1,
+    ignoreAgeCutoff: true,
+    autoDeleteEnabled: true,
+    referenceTs: refNov29,
+  });
+  assert.deepEqual(manualRes.deleteIds, ['ph_ghost_legacy', 'ph_today_done']);
+  assert.deepEqual(
+    manualRes.remainingPhotos.map((p) => p.id),
+    ['ph_yesterday_unfinished']
+  );
+
+  // Importing an older backup skips empty ghost photo records cleanly
+  const imported = normalizeImportedBackup(
+    JSON.stringify({
+      app: 'نقص الرفوف',
+      version: 15,
+      photos: [ghostLegacy, yesterdayUnfinished],
+      notes: [],
+    })
+  );
+  assert.deepEqual(
+    imported.photos.map((p) => p.id),
+    ['ph_yesterday_unfinished']
+  );
+});
+
+
+

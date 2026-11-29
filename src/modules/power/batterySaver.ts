@@ -21,7 +21,7 @@ export function resolveCameraIdleTimeoutSec(
 export function resolvePreviewFrameRateSetting(
   val?: unknown
 ): PreviewFrameRateSetting {
-  if (val === 30 || val === 24 || val === 15) {
+  if (val === 60 || val === 30 || val === 24 || val === 15) {
     return val;
   }
   return 24;

@@ -38,10 +38,11 @@ export interface ExtendedTrackCapabilities {
  *   starts at 1280x720 and falls back down to `{ video: true }`.
  */
 export function buildCameraConstraintAttempts(
-  qualityOrRes: boolean | 'auto' | '1080p' | '720p' = true,
+  qualityOrRes: boolean | 'auto' | 'max' | '1080p' | '720p' = true,
   targetDeviceId?: string | null,
   targetFrameRate?: number
 ): MediaStreamConstraints[] {
+  const isMaxRes = qualityOrRes === 'max';
   const highQuality = qualityOrRes !== false && qualityOrRes !== '720p';
   const cleanDeviceId = targetDeviceId?.trim();
   const hasExplicitFps =
@@ -50,10 +51,16 @@ export function buildCameraConstraintAttempts(
     targetFrameRate > 0;
   const primaryFrameRateConstraint: MediaTrackConstraints['frameRate'] =
     hasExplicitFps
-      ? { ideal: targetFrameRate, max: targetFrameRate }
+      ? targetFrameRate <= 24
+        ? { ideal: targetFrameRate, max: targetFrameRate }
+        : { ideal: targetFrameRate }
       : { ideal: 30 };
   const relaxedFrameRateConstraint: MediaTrackConstraints['frameRate'] =
-    hasExplicitFps ? { ideal: targetFrameRate } : { ideal: 30 };
+    hasExplicitFps && targetFrameRate >= 60
+      ? { ideal: 30 }
+      : hasExplicitFps
+      ? { ideal: targetFrameRate }
+      : { ideal: 30 };
 
   if (cleanDeviceId) {
     const preferredWidth = highQuality ? 1920 : 1280;
@@ -72,8 +79,8 @@ export function buildCameraConstraintAttempts(
         audio: false,
         video: {
           deviceId: { exact: cleanDeviceId },
-          width: { ideal: preferredWidth },
-          height: { ideal: preferredHeight },
+          width: { ideal: isMaxRes ? 1920 : 1280 },
+          height: { ideal: isMaxRes ? 1080 : 720 },
           frameRate: relaxedFrameRateConstraint,
         },
       },
@@ -88,6 +95,39 @@ export function buildCameraConstraintAttempts(
         video: {
           deviceId: { exact: cleanDeviceId },
         },
+      },
+    ];
+  }
+
+  if (isMaxRes) {
+    return [
+      {
+        audio: false,
+        video: {
+          facingMode: { ideal: 'environment' },
+          width: { min: 1280, ideal: 1920 },
+          height: { min: 720, ideal: 1080 },
+          frameRate: primaryFrameRateConstraint,
+        },
+      },
+      {
+        audio: false,
+        video: {
+          facingMode: { ideal: 'environment' },
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+          frameRate: relaxedFrameRateConstraint,
+        },
+      },
+      {
+        audio: false,
+        video: {
+          facingMode: { ideal: 'environment' },
+        },
+      },
+      {
+        audio: false,
+        video: true,
       },
     ];
   }
@@ -326,7 +366,7 @@ export async function acquireStreamWithTimeout(
 export async function startCameraWithRetryLadder(options: {
   getUserMedia: (constraints: MediaStreamConstraints) => Promise<MediaStream>;
   highQuality?: boolean;
-  previewResolution?: 'auto' | '1080p' | '720p';
+  previewResolution?: 'auto' | 'max' | '1080p' | '720p';
   frameRate?: number;
   targetDeviceId?: string | null;
   isCancelled?: () => boolean;

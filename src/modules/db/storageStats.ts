@@ -1,4 +1,5 @@
 import { NoteItem, ShelfPhoto } from '../../types';
+import { isGhostPhotoRecord } from './photoCleanup';
 
 export interface StorageBreakdown {
   photosBytes: number;
@@ -22,6 +23,7 @@ export function computeStorageBreakdown(params: {
 }): StorageBreakdown {
   let photosBytes = 0;
   for (const p of params.photos) {
+    if (isGhostPhotoRecord(p)) continue;
     photosBytes +=
       estimateBase64DataUrlBytes(p.dataUrl) +
       estimateBase64DataUrlBytes(p.thumbnailDataUrl) +

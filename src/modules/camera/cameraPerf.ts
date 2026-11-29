@@ -13,7 +13,12 @@ export function resolvePreviewResolutionSetting(
   setting?: PreviewResolutionSetting,
   legacyHighQuality?: boolean
 ): PreviewResolutionSetting {
-  if (setting === '1080p' || setting === '720p' || setting === 'auto') {
+  if (
+    setting === 'max' ||
+    setting === '1080p' ||
+    setting === '720p' ||
+    setting === 'auto'
+  ) {
     return setting;
   }
   if (legacyHighQuality === false) {
@@ -33,6 +38,7 @@ export function getTargetPreviewDims(
   if (setting === '720p') {
     return { width: 1280, height: 720, frameRate };
   }
+  // Preview stays capped at 1080p even in 'max' mode; full 12MP+ sensor resolution is captured via takePhoto()
   return { width: 1920, height: 1080, frameRate };
 }
 
@@ -40,6 +46,7 @@ export function formatPreviewResolutionLabel(
   setting?: PreviewResolutionSetting
 ): string {
   const resolved = resolvePreviewResolutionSetting(setting);
+  if (resolved === 'max') return 'أعلى دقة';
   if (resolved === '1080p') return '1080p';
   if (resolved === '720p') return '720p';
   return 'تلقائي';
